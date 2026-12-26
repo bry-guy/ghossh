@@ -127,6 +127,7 @@ func main() {
 		gap     = flag.Duration("gap", 90*time.Millisecond, "average time between keys")
 		ready   = flag.Duration("ready", 2*time.Second, "how long the program must be quiet before typing")
 		asJSON  = flag.Bool("json", false, "print JSON")
+		alone   = flag.Bool("alone", false, "do without the server's help, as a terminal at the end of a plain ssh would")
 		dump    = flag.Bool("dump", false, "print the user's screen at the end")
 		cols    = flag.Int("cols", 100, "")
 		rows    = flag.Int("rows", 30, "")
@@ -155,6 +156,10 @@ func main() {
 	check(err)
 	u := &user{screen: screen}
 
+	var rtt time.Duration
+	if *alone {
+		rtt = link.RTT + link.Jitter
+	}
 	stop, started := func() {}, func() bool { return true }
 	if *via != "" {
 		tty, end, err := startVia(*via, link, host, strings.Join(flag.Args(), " "), *cols, *rows)
@@ -168,7 +173,8 @@ func main() {
 	} else {
 		go func() {
 			_, err := client.Run(client.Config{
-				In: in, Out: u, Size: client.Size{Cols: *cols, Rows: *rows}, Cmd: flag.Args(), NoPredict: *plain,
+				Alone: rtt,
+				In:    in, Out: u, Size: client.Size{Cols: *cols, Rows: *rows}, Cmd: flag.Args(), NoPredict: *plain,
 				Dial: func() (io.ReadWriteCloser, error) {
 					near, far := link.Pipe()
 					go func() {
@@ -274,6 +280,11 @@ func main() {
 		}
 	}
 	r.Shown = len(r.Latencies)
+	if r.Shown < r.Keys/2 { // it asked something else, or is stuck: that is no result either
+		stop()
+		fmt.Fprintf(os.Stderr, "lagbench: %s %s: only %d of %d keys were ever drawn; the screen says:\n%s\n", *app, *via, r.Shown, r.Keys, strings.TrimSpace(u.screen.Text()))
+		os.Exit(1)
+	}
 	r.Instant = float64(fast) / float64(max(r.Keys, 1))
 	r.P50, r.P95, r.Max = spread(r.Latencies)
 	r.EditP50, r.EditP95, _ = spread(r.EditLatencies)

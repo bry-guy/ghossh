@@ -33,6 +33,10 @@ type Config struct {
 	Cmd, Env  []string
 	NoPredict bool
 	NoGuess   bool // predict only where the program sends hints
+	// Alone, if not 0, is the round trip, and makes the client do without what
+	// the server knows, as a terminal at the end of a plain ssh has to. It is
+	// for tests of the spec.
+	Alone time.Duration
 	// Ready is called once, when first connected.
 	Ready func(session string)
 	// Fatal reports whether an error from Dial is no use trying again after.
@@ -71,6 +75,13 @@ type client struct {
 	sent    uint64 // input bytes sent or waiting
 	unacked []byte // input the server may not have
 	acked   uint64
+	typed   []stamp // with Alone
+}
+
+// stamp is where the input ended at a time.
+type stamp struct {
+	at time.Time
+	to uint64
 }
 
 // joined is the outcome of a connection attempt.
@@ -118,6 +129,13 @@ func Run(cfg Config) (int, error) {
 	defer func() { c.lose() }()
 	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
+	var alone <-chan time.Time
+	if c.Alone > 0 {
+		c.NoGuess = true
+		t := time.NewTicker(50 * time.Millisecond)
+		defer t.Stop()
+		alone = t.C
+	}
 
 	keys := make(chan []byte)
 	eof := make(chan struct{})
@@ -148,6 +166,10 @@ func Run(cfg Config) (int, error) {
 				return 1, ErrLeft
 			}
 			c.key(b)
+		case <-alone:
+			c.over.handled(c.old())
+			c.over.settle()
+			c.show(nil, c.screen.Ground())
 		case <-c.Closed:
 			return 255, c.close()
 		case <-eof:
@@ -301,7 +323,22 @@ func (c *client) key(b []byte) {
 	c.show(nil, c.screen.Ground())
 	c.send(wire.Input, wire.U64(c.sent), b)
 	c.sent += uint64(len(b))
+	if c.Alone > 0 {
+		c.typed = append(c.typed, stamp{time.Now(), c.sent})
+	}
 	c.unacked = append(c.unacked, b...)
+}
+
+// old is the input that has had its effect by now, as far as a terminal can
+// tell: all that is a second and a round trip old.
+func (c *client) old() uint64 {
+	for len(c.typed) > 1 && time.Since(c.typed[1].at) > time.Second+c.Alone {
+		c.typed = c.typed[1:]
+	}
+	if len(c.typed) == 0 || time.Since(c.typed[0].at) <= time.Second+c.Alone {
+		return 0
+	}
+	return c.typed[0].to
 }
 
 func (c *client) resize(s Size) {
@@ -360,7 +397,9 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 			case wire.Hint:
 				c.hint(b)
 			case wire.Settled:
-				c.over.handled(delivered)
+				if c.Alone == 0 {
+					c.over.handled(delivered)
+				}
 			case wire.Exit:
 				var x wire.ExitMsg
 				_ = json.Unmarshal(b, &x)
@@ -463,6 +502,9 @@ func (c *client) hint(b []byte) {
 	const start, end = len("\x1b]7600;"), len("\x1b\\")
 	if !c.NoPredict && len(b) > 16+start+end {
 		least, most, seq, _ := wire.Event(b)
+		if c.Alone > 0 {
+			least, most = c.old(), c.sent
+		}
 		if kind, h, err := leh.Parse(string(seq[start : len(seq)-end])); err == nil && kind == leh.KindHint {
 			c.over.hint(h, least, most)
 			return

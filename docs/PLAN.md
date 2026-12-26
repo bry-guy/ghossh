@@ -6,6 +6,7 @@
 |---|---|
 | Prediction = last frame + unhandled keys | Spec 4.2. Nothing to time out or get out of step. |
 | Guessing happens on the server only | It sits next to the program, with no delay, so it can see what each key did. It makes ordinary hints, so the client has one code path. |
+| Hints must be enough without the server | Otherwise no other terminal could use them. `-alone` in `lagbench` and `lehfuzz` tests it. |
 | Output bytes go to your terminal untouched | Scrollback, images, links and key protocols keep working. |
 | A shadow libghostty screen on each side | Client: to erase a prediction. Server: for reattach, and to make hints. |
 | Closing the window ends the session; losing the network doesn't | As ssh. If the host can't be reached within 10 s of closing, the session stays. |

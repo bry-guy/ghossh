@@ -3,8 +3,9 @@
 | Run | Shows |
 |---|---|
 | `ghossh --local --lag 200ms nvim` | what it feels like; add `--no-predict` for what ssh feels like |
-| `demo/compare.sh && demo/compare.py` | the tables below: ssh, mosh, ghossh |
+| `demo/compare.sh && python3 demo/compare.py` | the tables below: ssh, mosh, ghossh |
 | `demo/real.sh user@address` | the same over a real network |
+| `demo/hints.sh` | what hints add to guessing, and that they work without the server's help |
 | `demo/bench.sh` | ghossh alone, in one process, with a check of the whole screen |
 | `demo/ssh_test.py host` | install, typing, network loss, resume, forwarding, exit codes |
 | `bin/lehfuzz -mode vim demo/apps.sh nvim` | that random keys, typed ahead, never show a line the program wouldn't draw; see below |
@@ -39,17 +40,27 @@ Limits:
 
 ## With and without hints
 
-The same programs through ghossh. Without hints it has to guess, as it does for
-bash. Keys drawn within 16 ms, typing:
+`demo/hints.sh`. The programs that send hints, three ways through ghossh. Keys drawn
+within 16 ms, typing:
 
-| Program | Link | without | with |
-|---|---|---:|---:|
-| Emacs | 150 ms | 0% | 100% |
-| Emacs | 400 ms, 5% loss | 0% | 100% |
-| Neovim | 150 ms | 87% | 100% |
-| Neovim | 400 ms, 5% loss | 75% | 100% |
-| pi | 150 ms | 94% | 100% |
-| pi | 400 ms, 5% loss | 81% | 100% |
+| Program | Link | guessing | hints | hints, server's help off |
+|---|---|---:|---:|---:|
+| Emacs | 150 ms | 94% | 100% | 100% |
+| Emacs | 400 ms, 5% loss | 85% | 100% | 100% |
+| JavaScript example | 150 ms | – | 100% | 100% |
+| JavaScript example | 400 ms, 5% loss | – | 100% | 100% |
+| Neovim | 150 ms | 87% | 100% | 100% |
+| Neovim | 400 ms, 5% loss | 71% | 100% | 100% |
+| pi | 150 ms | 94% | 100% | 100% |
+| pi | 400 ms, 5% loss | 82% | 100% | 100% |
+
+All keys that guessing missed are the first ones: 2 to 5 at 150 ms, up to 12 on the bad
+link. Edits in the middle of the line, after them, were 100% in every case.
+
+In the last column the client gets the program's output and hints, and has to work out
+by itself which keys a frame includes, as a terminal at the end of a plain ssh would.
+It is told the round trip. `lagbench` and `lehfuzz` do it with `-alone`. Neovim and
+Emacs send no count of their input (spec 4.4); pi and the JavaScript example do.
 
 ## Over the internet
 
@@ -59,41 +70,57 @@ Tailscale. bash, 41 keys, three runs, median / p95 in ms:
 | | Draw | Round trip |
 |---|---:|---:|
 | ssh | 64 / 65 | 64 / 65 |
-| ghossh | 0 / 0 | 65 / 66 |
+| ghossh | 0 / 0 | 65 / 65 |
 
-mosh isn't in it: its UDP ports are closed there. `demo/ssh_test.py` passes over the
-same link.
+mosh isn't in it: its UDP ports are closed there.
 
 ## Results
+
+With ghossh 0.3.0. On the lossy link mosh has nine runs for each program instead of
+three, because it varies: in 9 of those 72 it never began to predict, and in the others
+it drew 74 to 85% of the keys at once.
+
+**Draw and round trip at 150 ms, typing (p50 / p95 ms)**
+
+| Program | Hints | ssh, both | mosh draw | mosh round trip | ghossh draw | ghossh round trip |
+|---|---|---:|---:|---:|---:|---:|
+| Emacs | yes | 152 / 153 | 0 / 124 | 212 / 257 | 0 / 0 | 152 / 153 |
+| JavaScript example | yes | 152 / 152 | 0 / 104 | 199 / 235 | 0 / 0 | 152 / 153 |
+| Neovim | yes | 152 / 152 | 0 / 132 | 198 / 244 | 0 / 0 | 152 / 153 |
+| pi | yes | 152 / 154 | 0 / 139 | 208 / 268 | 0 / 0 | 153 / 153 |
+| agy | no | 161 / 168 | 0 / 147 | 205 / 265 | 0 / 0 | 164 / 169 |
+| bash | no | 151 / 152 | 0 / 106 | 201 / 237 | 0 / 0 | 152 / 153 |
+| Claude Code | no | 153 / 155 | 0 / 146 | 198 / 235 | 0 / 0 | 153 / 155 |
+| Codex | no | 154 / 157 | 0 / 162 | 214 / 256 | 0 / 0 | 154 / 155 |
 
 **Keys drawn within 16 ms, typing**
 
 | Program | Hints | Link | ssh | mosh | ghossh |
 |---|---|---|---:|---:|---:|
-| emacs | yes | 50 ms | 0% | 96% | 100% |
-| emacs | yes | 150 ms | 0% | 92% | 100% |
+| emacs | yes | 50 ms | 0% | 95% | 100% |
+| emacs | yes | 150 ms | 0% | 90% | 100% |
 | emacs | yes | 400 ms, 5% loss | 0% | 79% | 100% |
-| js | yes | 50 ms | 0% | 58% | 100% |
+| js | yes | 50 ms | 0% | 48% | 100% |
 | js | yes | 150 ms | 0% | 92% | 100% |
-| js | yes | 400 ms, 5% loss | 0% | 78% | 100% |
-| nvim | yes | 50 ms | 0% | 94% | 100% |
-| nvim | yes | 150 ms | 0% | 91% | 100% |
-| nvim | yes | 400 ms, 5% loss | 0% | 72% | 100% |
+| js | yes | 400 ms, 5% loss | 0% | 79% | 100% |
+| nvim | yes | 50 ms | 0% | 96% | 100% |
+| nvim | yes | 150 ms | 0% | 90% | 100% |
+| nvim | yes | 400 ms, 5% loss | 0% | 44% | 100% |
 | pi | yes | 50 ms | 0% | 95% | 100% |
-| pi | yes | 150 ms | 0% | 92% | 100% |
-| pi | yes | 400 ms, 5% loss | 0% | 80% | 100% |
+| pi | yes | 150 ms | 0% | 91% | 100% |
+| pi | yes | 400 ms, 5% loss | 0% | 70% | 100% |
 | agy | no | 50 ms | 0% | 95% | 100% |
-| agy | no | 150 ms | 0% | 91% | 100% |
-| agy | no | 400 ms, 5% loss | 0% | 80% | 100% |
+| agy | no | 150 ms | 0% | 90% | 100% |
+| agy | no | 400 ms, 5% loss | 0% | 70% | 100% |
 | bash | no | 50 ms | 0% | 95% | 100% |
-| bash | no | 150 ms | 0% | 90% | 100% |
-| bash | no | 400 ms, 5% loss | 0% | 81% | 100% |
-| claude | no | 50 ms | 0% | 96% | 100% |
-| claude | no | 150 ms | 0% | 89% | 100% |
-| claude | no | 400 ms, 5% loss | 0% | 78% | 100% |
-| codex | no | 50 ms | 0% | 92% | 100% |
-| codex | no | 150 ms | 0% | 91% | 100% |
-| codex | no | 400 ms, 5% loss | 0% | 78% | 100% |
+| bash | no | 150 ms | 0% | 92% | 100% |
+| bash | no | 400 ms, 5% loss | 0% | 79% | 100% |
+| claude | no | 50 ms | 0% | 95% | 100% |
+| claude | no | 150 ms | 0% | 90% | 100% |
+| claude | no | 400 ms, 5% loss | 0% | 79% | 100% |
+| codex | no | 50 ms | 0% | 89% | 100% |
+| codex | no | 150 ms | 0% | 90% | 100% |
+| codex | no | 400 ms, 5% loss | 0% | 53% | 100% |
 
 **Keys drawn within 16 ms, editing in the middle**
 
@@ -102,18 +129,18 @@ same link.
 | emacs | yes | 50 ms | 0% | 100% | 100% |
 | emacs | yes | 150 ms | 0% | 100% | 100% |
 | emacs | yes | 400 ms, 5% loss | 0% | 100% | 100% |
-| js | yes | 50 ms | 0% | 0% | 100% |
+| js | yes | 50 ms | 0% | 19% | 100% |
 | js | yes | 150 ms | 0% | 100% | 100% |
 | js | yes | 400 ms, 5% loss | 0% | 100% | 100% |
 | nvim | yes | 50 ms | 0% | 100% | 100% |
 | nvim | yes | 150 ms | 0% | 100% | 100% |
-| nvim | yes | 400 ms, 5% loss | 0% | 100% | 100% |
+| nvim | yes | 400 ms, 5% loss | 0% | 56% | 100% |
 | pi | yes | 50 ms | 0% | 100% | 100% |
 | pi | yes | 150 ms | 0% | 100% | 100% |
-| pi | yes | 400 ms, 5% loss | 0% | 100% | 100% |
+| pi | yes | 400 ms, 5% loss | 0% | 89% | 100% |
 | agy | no | 50 ms | 0% | 100% | 100% |
 | agy | no | 150 ms | 0% | 100% | 100% |
-| agy | no | 400 ms, 5% loss | 0% | 100% | 100% |
+| agy | no | 400 ms, 5% loss | 0% | 89% | 100% |
 | bash | no | 50 ms | 0% | 100% | 100% |
 | bash | no | 150 ms | 0% | 100% | 100% |
 | bash | no | 400 ms, 5% loss | 0% | 100% | 100% |
@@ -122,62 +149,62 @@ same link.
 | claude | no | 400 ms, 5% loss | 0% | 100% | 100% |
 | codex | no | 50 ms | 0% | 100% | 100% |
 | codex | no | 150 ms | 0% | 0% | 100% |
-| codex | no | 400 ms, 5% loss | 0% | 100% | 100% |
+| codex | no | 400 ms, 5% loss | 0% | 67% | 100% |
 
 **Time to draw, typing (p50 / p95 ms)**
 
 | Program | Hints | Link | ssh | mosh | ghossh |
 |---|---|---|---:|---:|---:|
-| emacs | yes | 50 ms | 51 / 51 | 0 / 6 | 0 / 0 |
-| emacs | yes | 150 ms | 152 / 153 | 0 / 108 | 0 / 0 |
-| emacs | yes | 400 ms, 5% loss | 492 / 1143 | 0 / 510 | 0 / 0 |
-| js | yes | 50 ms | 51 / 52 | 2 / 68 | 0 / 0 |
-| js | yes | 150 ms | 152 / 152 | 0 / 117 | 0 / 0 |
-| js | yes | 400 ms, 5% loss | 463 / 848 | 0 / 563 | 0 / 0 |
-| nvim | yes | 50 ms | 51 / 52 | 0 / 26 | 0 / 0 |
-| nvim | yes | 150 ms | 152 / 153 | 0 / 108 | 0 / 0 |
-| nvim | yes | 400 ms, 5% loss | 462 / 861 | 0 / 1186 | 0 / 1 |
-| pi | yes | 50 ms | 52 / 52 | 0 / 2 | 0 / 0 |
-| pi | yes | 150 ms | 152 / 154 | 0 / 116 | 0 / 0 |
-| pi | yes | 400 ms, 5% loss | 474 / 890 | 0 / 459 | 0 / 0 |
-| agy | no | 50 ms | 60 / 68 | 0 / 10 | 0 / 0 |
-| agy | no | 150 ms | 161 / 168 | 0 / 131 | 0 / 0 |
-| agy | no | 400 ms, 5% loss | 480 / 863 | 0 / 464 | 0 / 0 |
-| bash | no | 50 ms | 51 / 52 | 0 / 5 | 0 / 0 |
-| bash | no | 150 ms | 152 / 152 | 0 / 150 | 0 / 0 |
-| bash | no | 400 ms, 5% loss | 470 / 867 | 0 / 455 | 0 / 0 |
-| claude | no | 50 ms | 52 / 52 | 0 / 3 | 0 / 0 |
-| claude | no | 150 ms | 153 / 155 | 0 / 142 | 0 / 0 |
-| claude | no | 400 ms, 5% loss | 457 / 860 | 0 / 499 | 0 / 0 |
-| codex | no | 50 ms | 53 / 54 | 0 / 62 | 0 / 0 |
-| codex | no | 150 ms | 154 / 156 | 0 / 119 | 0 / 1 |
-| codex | no | 400 ms, 5% loss | 592 / 909 | 0 / 494 | 0 / 0 |
+| emacs | yes | 50 ms | 51 / 52 | 0 / 1 | 0 / 0 |
+| emacs | yes | 150 ms | 152 / 153 | 0 / 124 | 0 / 0 |
+| emacs | yes | 400 ms, 5% loss | 467 / 880 | 0 / 511 | 0 / 0 |
+| js | yes | 50 ms | 51 / 53 | 25 / 73 | 0 / 0 |
+| js | yes | 150 ms | 152 / 152 | 0 / 104 | 0 / 0 |
+| js | yes | 400 ms, 5% loss | 472 / 840 | 0 / 553 | 0 / 0 |
+| nvim | yes | 50 ms | 51 / 52 | 0 / 2 | 0 / 0 |
+| nvim | yes | 150 ms | 152 / 152 | 0 / 132 | 0 / 0 |
+| nvim | yes | 400 ms, 5% loss | 464 / 847 | 447 / 857 | 0 / 0 |
+| pi | yes | 50 ms | 52 / 52 | 0 / 4 | 0 / 0 |
+| pi | yes | 150 ms | 152 / 154 | 0 / 139 | 0 / 0 |
+| pi | yes | 400 ms, 5% loss | 461 / 877 | 0 / 665 | 0 / 0 |
+| agy | no | 50 ms | 61 / 68 | 0 / 4 | 0 / 0 |
+| agy | no | 150 ms | 161 / 168 | 0 / 147 | 0 / 0 |
+| agy | no | 400 ms, 5% loss | 624 / 1218 | 0 / 689 | 0 / 0 |
+| bash | no | 50 ms | 51 / 51 | 0 / 1 | 0 / 0 |
+| bash | no | 150 ms | 151 / 152 | 0 / 106 | 0 / 0 |
+| bash | no | 400 ms, 5% loss | 466 / 876 | 0 / 497 | 0 / 0 |
+| claude | no | 50 ms | 52 / 53 | 0 / 12 | 0 / 0 |
+| claude | no | 150 ms | 153 / 155 | 0 / 146 | 0 / 0 |
+| claude | no | 400 ms, 5% loss | 471 / 847 | 0 / 528 | 0 / 0 |
+| codex | no | 50 ms | 53 / 54 | 0 / 63 | 0 / 0 |
+| codex | no | 150 ms | 154 / 157 | 0 / 162 | 0 / 0 |
+| codex | no | 400 ms, 5% loss | 626 / 876 | 0 / 757 | 0 / 0 |
 
 **Time to confirm, typing (p50 / p95 ms)**
 
 | Program | Hints | Link | ssh | mosh | ghossh |
 |---|---|---|---:|---:|---:|
-| emacs | yes | 50 ms | 51 / 51 | 61 / 79 | 52 / 52 |
-| emacs | yes | 150 ms | 152 / 153 | 192 / 240 | 152 / 156 |
-| emacs | yes | 400 ms, 5% loss | 492 / 1143 | 652 / 783 | 495 / 904 |
-| js | yes | 50 ms | 51 / 52 | 61 / 75 | 51 / 53 |
-| js | yes | 150 ms | 152 / 152 | 198 / 236 | 152 / 154 |
-| js | yes | 400 ms, 5% loss | 463 / 848 | 639 / 767 | 464 / 828 |
-| nvim | yes | 50 ms | 51 / 52 | 61 / 77 | 52 / 52 |
-| nvim | yes | 150 ms | 152 / 153 | 205 / 241 | 152 / 154 |
-| nvim | yes | 400 ms, 5% loss | 462 / 861 | 644 / 766 | 485 / 881 |
-| pi | yes | 50 ms | 52 / 52 | 61 / 78 | 52 / 52 |
-| pi | yes | 150 ms | 152 / 154 | 198 / 240 | 153 / 153 |
-| pi | yes | 400 ms, 5% loss | 474 / 890 | 650 / 773 | 468 / 817 |
-| agy | no | 50 ms | 60 / 68 | 73 / 94 | 62 / 68 |
-| agy | no | 150 ms | 161 / 168 | 209 / 273 | 163 / 168 |
-| agy | no | 400 ms, 5% loss | 480 / 863 | 633 / 766 | 510 / 859 |
-| bash | no | 50 ms | 51 / 52 | 61 / 79 | 51 / 53 |
-| bash | no | 150 ms | 152 / 152 | 199 / 238 | 152 / 154 |
-| bash | no | 400 ms, 5% loss | 470 / 867 | 656 / 758 | 584 / 999 |
-| claude | no | 50 ms | 52 / 52 | 62 / 84 | 52 / 53 |
-| claude | no | 150 ms | 153 / 155 | 202 / 244 | 153 / 155 |
-| claude | no | 400 ms, 5% loss | 457 / 860 | 649 / 842 | 467 / 1078 |
-| codex | no | 50 ms | 53 / 54 | 63 / 78 | 54 / 56 |
-| codex | no | 150 ms | 154 / 156 | 203 / 242 | 154 / 156 |
-| codex | no | 400 ms, 5% loss | 592 / 909 | 677 / 764 | 483 / 899 |
+| emacs | yes | 50 ms | 51 / 52 | 61 / 79 | 52 / 53 |
+| emacs | yes | 150 ms | 152 / 153 | 212 / 257 | 152 / 153 |
+| emacs | yes | 400 ms, 5% loss | 467 / 880 | 649 / 830 | 504 / 876 |
+| js | yes | 50 ms | 51 / 53 | 61 / 82 | 51 / 52 |
+| js | yes | 150 ms | 152 / 152 | 199 / 235 | 152 / 153 |
+| js | yes | 400 ms, 5% loss | 472 / 840 | 650 / 769 | 484 / 1451 |
+| nvim | yes | 50 ms | 51 / 52 | 61 / 79 | 52 / 52 |
+| nvim | yes | 150 ms | 152 / 152 | 198 / 244 | 152 / 153 |
+| nvim | yes | 400 ms, 5% loss | 464 / 847 | 642 / 865 | 460 / 872 |
+| pi | yes | 50 ms | 52 / 52 | 61 / 82 | 52 / 53 |
+| pi | yes | 150 ms | 152 / 154 | 208 / 268 | 153 / 153 |
+| pi | yes | 400 ms, 5% loss | 461 / 877 | 649 / 931 | 471 / 877 |
+| agy | no | 50 ms | 61 / 68 | 72 / 88 | 61 / 69 |
+| agy | no | 150 ms | 161 / 168 | 205 / 265 | 164 / 169 |
+| agy | no | 400 ms, 5% loss | 624 / 1218 | 651 / 853 | 497 / 944 |
+| bash | no | 50 ms | 51 / 51 | 61 / 78 | 51 / 53 |
+| bash | no | 150 ms | 151 / 152 | 201 / 237 | 152 / 153 |
+| bash | no | 400 ms, 5% loss | 466 / 876 | 641 / 927 | 469 / 854 |
+| claude | no | 50 ms | 52 / 53 | 62 / 79 | 52 / 54 |
+| claude | no | 150 ms | 153 / 155 | 198 / 235 | 153 / 155 |
+| claude | no | 400 ms, 5% loss | 471 / 847 | 659 / 866 | 476 / 876 |
+| codex | no | 50 ms | 53 / 54 | 63 / 78 | 54 / 55 |
+| codex | no | 150 ms | 154 / 157 | 214 / 256 | 154 / 155 |
+| codex | no | 400 ms, 5% loss | 626 / 876 | 652 / 776 | 524 / 1041 |

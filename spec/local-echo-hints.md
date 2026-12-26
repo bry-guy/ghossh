@@ -1,6 +1,9 @@
 # Local Echo Hints
 
-`OSC 7600`, draft, revision 0.3
+`OSC 7600`, draft, revision 0.4. There is no registry for OSC numbers; this draft
+picked 7600 because no other use of it could be found.
+
+## 1. Why
 
 Over a slow link, each key waits a round trip before it shows. The terminal
 could draw it at once, but it doesn't know:
@@ -9,17 +12,23 @@ could draw it at once, but it doesn't know:
 2. **What** a key does there. Insert, open a menu, move in a list?
 3. **When** a key has been handled. Does this frame include my last key?
 
-The program knows all three. With this protocol it says so, in one short
-sequence per frame, and the terminal shows
+A terminal can guess the answers from the output, as mosh does. Then it has to
+wait for evidence, and can be wrong. The program doesn't have to guess. With this
+protocol it says what it knows, in one short sequence per frame, and the terminal
+shows
 
     last real frame + keys not handled yet
 
-as networked games do. The program stays the authority: a wrong prediction
-lasts until its next frame. Terminals can also predict by guessing the answers
-from the output, but then they have to wait for evidence, and can be wrong.
+as networked games do. The program stays the authority: its next frame replaces
+whatever was predicted.
 
-A program needs a few lines to take part. Terminals without support ignore it.
-Predicting menus, scrolling or program logic is not a goal.
+Only the program and the terminal take part. Nothing has to run beside the
+program, so it works over plain ssh. A terminal without support ignores it.
+
+For a plain one-line field a program needs a few lines (see the appendix). An
+editor with word wrap, key maps and completion has more to say, or can send hints
+only where typing is simple. Predicting menus, scrolling or program logic is not a
+goal.
 
 MUST, SHOULD and MAY are used as in RFC 2119.
 
@@ -27,13 +36,16 @@ MUST, SHOULD and MAY are used as in RFC 2119.
 
     program                               terminal
        | -- OSC 7600 ; ? ST ----------------> |   ask
-       | <- OSC 7600 ; v=1 ST --------------- |   yes; both start counting input at 0
+       | <- OSC 7600 ; v=1 ST --------------- |   yes
        |                                      |
        | -- frame, caret placed ------------> |
-       | -- OSC 7600 ; n=0:b=0:a=0:w=60 ST -> |   hint
+       | -- OSC 7600 ; b=0:a=0:w=60 ST -----> |   hint: an empty field, 60 cells
        | <- "h" "i" ------------------------- |   terminal draws "hi" at once
        | -- frame showing "h" --------------> |
-       | -- OSC 7600 ; n=1:b=1:a=0:w=59 ST -> |   "h" handled: replay only "i"
+       | -- OSC 7600 ; b=1:a=0:w=59 ST -----> |   "h" is there: replay only "i"
+
+A program may also say how much input a frame includes (`n`, 3.1). Then the
+terminal doesn't have to work it out.
 
 ## 3. Wire format
 
@@ -55,28 +67,28 @@ A supporting terminal replies on the program's input with
 reply. A program that needs a definite "no" can send DA1 (`CSI c`) after the
 question: if the DA1 reply comes first, there is no support.
 
-**The reply is also the input mark.** Both sides set their input count to 0 at
-the reply's last byte. Everything after it that the terminal writes to the
-program's input is counted in bytes: keys, pastes, mouse and focus reports, and
-replies to other queries. Both sides see the same bytes in the same order, so
-the counts agree with no clock or key naming. If several replies arrive, the
-last one is the mark.
+**The reply is also the input mark**, for programs that count (`n`). Both sides
+set their input count to 0 at the reply's last byte. Everything after it that the
+terminal writes to the program's input is counted in bytes: keys, pastes, mouse and
+focus reports, and replies to other queries. Both sides see the same bytes in the
+same order, so the counts agree with no clock or key naming. If several replies
+arrive, the last one is the mark.
 
 This holds only while the tty passes input through untouched. A program that
 counts MUST have line input (`ICANON`) and flow control (`IXON`) off.
 
-A program MUST ask again whenever its count may be off: after another program
-has read from the same terminal (an external editor, a shell-out, resume from
-`SIGTSTP`), after it has changed those tty modes, or after it has flushed
-pending input. It MUST NOT send hints between asking and the reply. The new
-reply restarts the count. A program MAY ask again at any quiet moment, to
-recover from input that was lost without its knowledge.
+A program that counts MUST ask again whenever its count may be off: after another
+program has read from the same terminal (an external editor, a shell-out, resume
+from `SIGTSTP`), after it has changed those tty modes, or after it has flushed
+pending input. It MUST NOT send hints between asking and the reply. The new reply
+restarts the count. A program MAY ask again at any quiet moment, to recover from
+input that was lost without its knowledge.
 
 ### 3.2 Hint: `OSC 7600 ; key=value... ST` (program to terminal)
 
 | Key | Meaning | Default |
 |---|---|---|
-| `n` | Input bytes handled: the count (3.1) of input bytes whose effect this frame shows. | absent, see 4.4 |
+| `n` | Input bytes handled: the count (3.1) of input bytes whose effect this frame shows. | not known, see 4.4 |
 | `b` | Text cells before the caret, on the caret's row, that the ops may move over or erase. | `0` |
 | `a` | Text cells from the caret to the end of the text on this row. | `0` |
 | `w` | Cells from the caret to the end of the field on this row, counting the caret's cell. The terminal never draws past them. | required |
@@ -197,32 +209,40 @@ screen state, scrollback or selection.
 ### 4.3 Reconcile
 
 On a new hint, drop the old prediction and predict again from the new frame and
-its `n`. There is no per-character confirmation and nothing to time out. If the
-result is the same as what is shown, nothing changes on screen.
+its `n`. There is no per-character confirmation. If the result is the same as what
+is shown, nothing changes on screen.
 
 Drawing SHOULD wait for the end of a synchronized update.
 
 ### 4.4 Hints without `n`
 
-Some programs cannot see their input as bytes (an editor plugin, for example).
-They leave out `n`. The terminal then finds how far the program has got by
-content: it takes the smallest number of keys, past those already counted, whose
-prediction gives the new frame's text on that row, with the caret in the same
-column. The column matters where `b` leaves out text, such as an indent.
+Counting is optional. Many programs can't see their input as bytes (an editor
+plugin, for example), or would need much code for it. Without `n` the terminal
+works out how far the program has got:
 
-If none does, a terminal that has a part on the program's side of the network
-uses the input that part had delivered when the frame was written. Any other
-terminal draws nothing until a hint matches, or arrives after no key has been
-sent for a second and a round trip.
+1. **By content.** It takes the smallest number of keys, past those already
+   handled, whose prediction gives the new frame's text on that row, with the caret
+   in the same column. The column matters where `b` leaves out text, such as an
+   indent.
+2. **By age.** A key sent more than a second and a round trip ago has been handled,
+   whether or not a frame showed it. This also applies while no frames come, so it
+   takes back a key that the program ignored, and makes the last hint usable again
+   after a pause. A terminal MAY choose a longer time. It can measure the round trip
+   by how long keys take to show; an estimate that is too high is safe.
 
-A key the program ignores gives no new frame, so nothing would take its
-prediction back. A terminal MUST drop keys that no hint has accounted for within
-a time it chooses. A second and a round trip is enough; a part on the program's
-side can leave out the round trip.
+If no number of keys matches, or a key that can't be predicted is among them, the
+place is not known. The terminal then considers every place that is possible, and
+MUST NOT draw anything they don't agree on, until one of the rules settles it.
 
-This is a guess, and can be wrong for repeated characters. Programs that can
-count SHOULD count. If counting would take much code, leaving out `n` is a fair
-choice: the main cost is that an ignored key shows for longer.
+A terminal with a part on the program's side of the network can do better: that
+part knows how much input the program had been given when it wrote the frame, and
+needs no allowance for the round trip.
+
+What a program gives up by not counting: a key it ignores shows for about a second
+longer, and after a key that can't be predicted (a menu, a wrapped line)
+prediction may pause until the user does. Repeated characters can also match too
+early, and show wrongly until the next frame. A program that can count easily
+SHOULD.
 
 ### 4.5 When a hint ends
 
@@ -266,7 +286,7 @@ positions.
 
 - A hint reveals nothing that is not on the screen: only cell counts.
 - A hostile program can only make the terminal draw the user's own typing, for
-  at most a round trip, within the program's own row. It could do that anyway.
+  a second or so, within the program's own row. It could do that anyway.
 - The danger is showing typed secrets. A program that crashes with a live hint
   or starts another may leave the hint alive at a password prompt. Terminals
   MUST apply 4.5, above all the rule about the cursor. A terminal that can see
@@ -294,9 +314,17 @@ positions.
 
 ## Appendix: a minimal sender
 
+For a one-line field that inserts what is typed:
+
     at start:       write "\e]7600;?\e\\"
-    on the reply:   n = 0; on = true
-    on each input:  n += number of bytes, once handled
+    on the reply:   on = true
     end of frame:   move cursor to caret; set SGR as for typed text
-                    if on: write "\e]7600;n={n}:b={before}:a={after}:w={room}\e\\"
+                    if on: write "\e]7600;b={before}:a={after}:w={room}\e\\"
     on blur/exit:   write "\e]7600;-\e\\"
+
+`before` and `after` are the cells of text on each side of the caret, and `room` the
+cells from the caret to the end of the field. Keys that do anything else than insert
+go in `x`; Backspace and Left/Right work as in any field, or are left out of `o`.
+
+To count as well: `n = 0` on the reply, add the number of bytes of each input once
+it is handled, and begin the hint with `n={n}:`.

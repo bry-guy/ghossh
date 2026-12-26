@@ -66,7 +66,7 @@ func startVia(tool string, link lag.Link, r remote, script string, cols, rows in
 		if r.real {
 			bind = "-s"
 		}
-		out, err := run("LC_ALL=C.UTF-8 mosh-server new " + bind + " -- sh -c '" + strings.ReplaceAll(script, "'", `'\\''`) + "'")
+		out, err := run("LC_ALL=C.UTF-8 mosh-server new " + bind + " -- sh -c '" + strings.ReplaceAll(script, "'", `'\''`) + "'")
 		m := moshConnect.FindSubmatch(out)
 		if err != nil || m == nil {
 			return nil, nil, fmt.Errorf("mosh-server: %v: %s", err, out)

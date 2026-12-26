@@ -16,7 +16,8 @@ case $1 in
   bash) exec bash --norc ;;
   agy) exec agy ;; # uses your own login; nothing is submitted
   nvim) XDG_CONFIG_HOME=$home XDG_DATA_HOME=$home XDG_STATE_HOME=$home exec nvim --clean -n --cmd "set rtp+=$root/sdk/nvim" ;;
-  emacs) HOME=$home exec "$root/.cache/emacs/bin/emacs" -nw -Q --eval '(setq native-comp-jit-compilation nil)' -l "$root/sdk/emacs/leh.el" -f leh-mode "$home/scratch.txt" ;;
+  # A file for each run: a second Emacs would ask about the first one's lock.
+  emacs) HOME=$(mktemp -d) exec "$root/.cache/emacs/bin/emacs" -nw -Q --eval '(setq native-comp-jit-compilation nil)' -l "$root/sdk/emacs/leh.el" -f leh-mode "$(mktemp)" ;;
   # Harder settings, for lehfuzz. Each run has its own files.
   nvim-config)
     d=$(mktemp -d)
@@ -35,7 +36,7 @@ case $1 in
       -l "$root/sdk/emacs/leh.el" -f leh-mode "$HOME/scratch.txt" ;;
   # The same three without their hints.
   nvim-plain) XDG_CONFIG_HOME=$home XDG_DATA_HOME=$home XDG_STATE_HOME=$home exec nvim --clean -n ;;
-  emacs-plain) HOME=$home exec "$root/.cache/emacs/bin/emacs" -nw -Q --eval '(setq native-comp-jit-compilation nil)' "$home/scratch.txt" ;;
+  emacs-plain) HOME=$(mktemp -d) exec "$root/.cache/emacs/bin/emacs" -nw -Q --eval '(setq native-comp-jit-compilation nil)' "$(mktemp)" ;;
   pi-plain) exec pi --no-session --no-extensions ;;
   js) exec node "$root/sdk/js/example.js" ;;
   pi) exec pi --no-session --no-extensions -e "$root/sdk/pi/leh.ts" ;;

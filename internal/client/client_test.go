@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"testing"
+	"time"
 
 	"github.com/bry-guy/ghossh/internal/vt"
 	"github.com/bry-guy/ghossh/internal/wire"
@@ -50,5 +51,19 @@ func TestCutOutput(t *testing.T) {
 		}
 		mine.Close()
 		theirs.Close()
+	}
+}
+
+// Without the server's word, input counts as handled a second and a round trip
+// after it was typed (spec 4.4).
+func TestOld(t *testing.T) {
+	c := &client{Config: Config{Alone: time.Second}}
+	if got := c.old(); got != 0 {
+		t.Errorf("nothing typed: got %d", got)
+	}
+	now := time.Now()
+	c.typed = []stamp{{now.Add(-4 * time.Second), 3}, {now.Add(-3 * time.Second), 5}, {now.Add(-time.Second), 9}}
+	if got := c.old(); got != 5 {
+		t.Errorf("got %d, want 5", got)
 	}
 }

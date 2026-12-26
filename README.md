@@ -1,79 +1,82 @@
 # ghossh
 
-**ghossh is ssh with typing that feels local.** Keys appear instantly on slow links,
-and sessions survive dropped connections. It runs over your existing ssh and is built
-on libghostty.
+**ssh, with typing that feels local.**
 
-It implements **[Local Echo Hints (OSC 7600)](spec/local-echo-hints.md)**, a proposed
-terminal protocol. Full-screen apps such as coding agents and editors describe their
-text field and what typing does there, so the terminal can draw each key before the
-server receives it. The app's next frame always wins.
+Over ssh, every key goes to the server and back before you see it. From Seattle to
+Virginia that is 64 ms a key, and on a bad connection several times more. At a shell
+prompt you get used to it. Writing paragraphs to a coding agent on a remote machine,
+you don't.
 
-    ghossh host                same options and config as ssh
+[mosh](https://mosh.org) showed that a terminal can draw the key first and check
+later. But it has to guess what the key will do, from what is on the screen. The
+program doesn't have to guess. It knows where its text field is and what typing does
+there. What's missing is a common way to say so.
+
+**[Local Echo Hints](spec/local-echo-hints.md)** is a proposal for that. With each frame
+the program sends a short escape sequence (OSC 7600): the cursor is in a text field,
+with this much text around it and this much room. The terminal draws your keys at
+once, and the program's next frame replaces them.
+
+ghossh is the proposal at work, and an ssh you can use today. It runs over your own
+`ssh`, keeps sessions through dropped connections, and is built on libghostty.
+
+    mise use -g github:bry-guy/ghossh
+
+    ghossh host                            same options and config as ssh
     ghossh host claude
-    ghossh --resume host       back to a session that is still running
-    ghossh --local --lag 200ms nvim      see it without a host
-
-The protocol doesn't depend on ghossh. For programs that don't send hints, ghossh's
-server watches them from beside, without lag, and writes the hints itself. That is a
-guess: when it is wrong, the wrong character shows for about one round trip, until the
-program's own output replaces it. `Guess no` in `~/.ghossh` leaves only the hints;
-`--no-predict` turns off both.
+    ghossh --resume host                   back to a session that is still running
+    ghossh --local --lag 200ms bash        feel it without a host
+    ghossh --local --lag 200ms --no-predict bash        and without ghossh
 
 ## Does it work?
 
-Share of typed keys on screen within 16 ms (one frame), over simulated links:
+Typed keys on screen within 16 ms, one frame, on a simulated 150 ms link:
 
-| | Link | ssh | mosh | ghossh |
-|---|---|---:|---:|---:|
-| Send hints: Neovim, Emacs, pi, a JavaScript example | 50 ms | 0% | 58–96% | 100% |
-|  | 150 ms | 0% | 91–92% | 100% |
-|  | 400 ms, 5% loss | 0% | 72–80% | 100% |
-| Unmodified: bash, Claude Code, Codex, agy | 50 ms | 0% | 92–96% | 100% |
-|  | 150 ms | 0% | 89–91% | 100% |
-|  | 400 ms, 5% loss | 0% | 78–81% | 100% |
+| | ssh | mosh | ghossh, guessing | ghossh, with hints |
+|---|---:|---:|---:|---:|
+| Neovim | 0% | 90% | 87% | **100%** |
+| Emacs | 0% | 90% | 94% | **100%** |
+| pi | 0% | 91% | 94% | **100%** |
+| bash | 0% | 92% | 100%* | |
+| Claude Code | 0% | 90% | 100%* | |
+| Codex | 0% | 90% | 100%* | |
 
-What you see and what the program has answered are two different times. **Draw**
-is until the character is on your screen; **round trip** is until the program's
-own output is back, measured with prediction off. On the 150 ms link, median / 95th
-percentile in ms:
+Guessing misses the first keys at each new prompt: ghossh has to see a few come back
+before it trusts the place. *It gets every key in the last three only because it has
+been taught their prompts. A program that sends hints needs no teaching, and nobody
+has to guess what its keys do.
 
-| Program | Hints | ssh, both | mosh draw | mosh round trip | ghossh draw | ghossh round trip |
-|---|---|---:|---:|---:|---:|---:|
-| Emacs | yes | 152 / 153 | 0 / 108 | 192 / 240 | 0 / 0 | 152 / 156 |
-| JavaScript example | yes | 152 / 152 | 0 / 117 | 198 / 236 | 0 / 0 | 152 / 154 |
-| Neovim | yes | 152 / 153 | 0 / 108 | 205 / 241 | 0 / 0 | 152 / 154 |
-| pi | yes | 152 / 154 | 0 / 116 | 198 / 240 | 0 / 0 | 153 / 153 |
-| agy | no | 161 / 168 | 0 / 131 | 209 / 273 | 0 / 0 | 163 / 168 |
-| bash | no | 152 / 152 | 0 / 150 | 199 / 238 | 0 / 0 | 152 / 154 |
-| Claude Code | no | 153 / 155 | 0 / 142 | 202 / 244 | 0 / 0 | 153 / 155 |
-| Codex | no | 154 / 156 | 0 / 119 | 203 / 242 | 0 / 1 | 154 / 156 |
+**Hints need nothing on the server.** ghossh guesses with a helper beside the program,
+but hints come from the program itself, so any terminal could use them over plain ssh.
+With that helper's knowledge switched off, Neovim, Emacs and pi still got 100%, also at
+400 ms with 5% packet loss.
 
-Without their hints, through the same ghossh on the 150 ms link, Neovim gets 87%, pi
-94% and Emacs 0%.
+Only the drawing is instant. Enter, menus and output take as long as they do over ssh:
+ghossh hides the round trip and can't shorten it. More programs and links, a real
+network, the method and its limits: [demo](demo/README.md).
 
-With ssh the two are the same. ghossh hides the round trip but can't shorten it: here
-it is within 3 ms of ssh's. Over the internet (Seattle to Virginia, bash): ssh 64 / 65,
-ghossh draw 0 / 0, ghossh round trip 65 / 66. Other links, method and limits: [demo](demo/README.md).
+## When it's wrong
 
-## Compared with ssh
+The program always gets exactly the keys you typed. A wrong character is only on your
+screen, for about a round trip, until the program's own output replaces it. Passwords
+and other hidden input are not drawn. `Guess no` in `~/.ghossh` leaves only what
+programs say themselves; `--no-predict` turns off both.
 
-It runs your own `ssh`, so keys, config, agents, jump hosts and port forwarding
-work, and it needs no open port and no setup: it copies itself to
-`~/.cache/ghossh` on the host the first time.
+## What else is different from ssh
+
+ghossh runs your own `ssh`, so keys, config, agents, jump hosts and port forwarding
+work, with no open port and no setup. The first time, it copies itself to
+`~/.cache/ghossh` on the host.
 
 - Lose the network, change it, or sleep: keep typing, it reconnects.
-- Your terminal gets the program's own output, so scrollback, images and links
-  work. mosh replaces them with its own drawing.
+- Your terminal gets the program's own output, so scrollback, images and links work.
+- Closing the window ends the session, as with ssh, unless you say otherwise.
 - Remote clipboard and `xdg-open` reach your machine if
   [orangeade](https://github.com/bry-guy/orangeade) is on the host.
 - Pipes, scripts, `-N`, `-W`, and hosts that can't run ghossh go to plain ssh.
   `scp`, `rsync` and `git` keep using ssh themselves.
 
-Closing the window ends the session, as with ssh. To have only the program itself
-end it on some hosts, or to get instant typing only from programs that send hints, use
-`~/.ghossh` on your machine. It is written like `~/.ssh/config`, and the first match
-counts for each setting:
+`~/.ghossh` is written like `~/.ssh/config`; the first match counts for each setting:
 
     Host devbox *.agents
       OnWindowClose keep
@@ -83,21 +86,31 @@ counts for each setting:
 `ghossh --resume host` brings a kept session back. A kept shell with nothing running
 in it is ended after a week.
 
-## Install
-
-    mise use -g github:bry-guy/ghossh
-
-or unpack a [release](https://github.com/bry-guy/ghossh/releases) into a directory on
-your `PATH`. Keep its files together: `ghossh` is for your system, the others are
-what it copies to hosts. To build them: `mise install && mise x -- scripts/release.sh`.
-
 ## Add hints to a program
 
-Integrations: [Neovim](sdk/nvim), [Emacs](sdk/emacs), [pi](sdk/pi),
-[JavaScript](sdk/js), [Go](leh). For anything else the spec's appendix is the
-whole job. `leh` then types into your program and compares its hints with what it
-draws:
+For a one-line text field, this after each frame is most of it. Here there are 5
+cells of text before the cursor, none after it, and 60 to the edge:
+
+    \e]7600;b=5:a=0:w=60\e\\
+
+The [spec's appendix](spec/local-echo-hints.md#appendix-a-minimal-sender) has the rest,
+and there is code for [Neovim](sdk/nvim), [Emacs](sdk/emacs), [pi](sdk/pi),
+[JavaScript](sdk/js) and [Go](leh). To compare your program's hints with what it draws:
 
     mise run build && bin/leh yourprogram
+
+## Status
+
+New. The protocol is a draft, and ghossh is the only terminal software that supports it
+so far. Tests run on Linux and macOS, but it has had little daily use.
+
+Most of the code and text here was written by AI agents, directed by
+[Bryan Smith](https://github.com/bry-guy). The tests and benchmarks are in the
+repository, so you can check the claims yourself.
+
+Without mise, unpack a [release](https://github.com/bry-guy/ghossh/releases) into a
+directory on your `PATH`. Keep its files together: `ghossh` is for your system, the
+others are what it copies to hosts. To build them:
+`mise install && mise x -- scripts/release.sh`.
 
 MIT licensed.

@@ -127,7 +127,7 @@ func (r *run) watch(from io.Reader) {
 	}
 }
 
-func play(argv []string, link lag.Link, setup string, keys []key, slow, plain bool) *run {
+func play(argv []string, link lag.Link, setup string, keys []key, slow, plain bool, alone time.Duration) *run {
 	r := &run{drew: map[row]time.Time{}}
 	for y := range r.now {
 		r.now[y] = -1
@@ -145,7 +145,7 @@ func play(argv []string, link lag.Link, setup string, keys []key, slow, plain bo
 	var session *server.Session
 	go func() {
 		_, _ = client.Run(client.Config{
-			In: in, Out: r, Size: client.Size{Cols: cols, Rows: rows}, Cmd: argv, NoPredict: plain,
+			In: in, Out: r, Size: client.Size{Cols: cols, Rows: rows}, Cmd: argv, NoPredict: plain, Alone: alone,
 			Dial: func() (io.ReadWriteCloser, error) {
 				near, far := link.Pipe()
 				go func() {
@@ -371,6 +371,7 @@ func main() {
 	setup := flag.String("setup", "", "keys to send first")
 	keysOnly := flag.String("keys", "", "Go-quoted keys to type in place of random ones, separated by spaces")
 	plain := flag.Bool("no-predict", false, "to test this test")
+	alone := flag.Bool("alone", false, "do without the server's help, as a terminal at the end of a plain ssh would")
 	most := flag.Int("show", 6, "wrong rows to print for each seed")
 	flag.IntVar(&cols, "cols", 80, "width; a narrow one tests wrapping")
 	flag.DurationVar(&link.RTT, "rtt", 150*time.Millisecond, "round trip")
@@ -391,8 +392,12 @@ func main() {
 		}
 		var ref, got *run
 		var wg sync.WaitGroup
-		wg.Go(func() { ref = play(flag.Args(), lag.Link{}, *setup, keys, true, true) })
-		wg.Go(func() { got = play(flag.Args(), link, *setup, keys, false, *plain) })
+		wg.Go(func() { ref = play(flag.Args(), lag.Link{}, *setup, keys, true, true, 0) })
+		var rtt time.Duration
+		if *alone {
+			rtt = link.RTT + link.Jitter
+		}
+		wg.Go(func() { got = play(flag.Args(), link, *setup, keys, false, *plain, rtt) })
 		wg.Wait()
 
 		inRef := map[string]bool{} // on any row: a menu above may differ
