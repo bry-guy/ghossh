@@ -42,7 +42,10 @@ for hint in ("n=0:b=2:w=40", "b=2:w=40", "b=2:w=40:c=r"):
                 except OSError:
                     return
 
+    start = time.time()
     while b"Password" not in out:
+        if time.time() - start > 30:
+            sys.exit(f"FAIL no password prompt in {out!r}")
         read(0.2)
     read(0.5)
     out = b""
