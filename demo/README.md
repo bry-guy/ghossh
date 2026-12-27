@@ -2,7 +2,7 @@
 
 | Run | Shows |
 |---|---|
-| `ghossh --local --lag 200ms nvim` | what it feels like; add `--no-predict` for what ssh feels like |
+| `ghossh -o ProxyCommand='delay 100 \| nc %h %p \| delay 100' host` | what it feels like; the same with `ssh` shows the difference. Needs [delay](https://github.com/rom1v/delay), as do `password_test.py` and `bulk_test.py` |
 | `demo/compare.sh && python3 demo/compare.py` | the tables below: ssh, mosh, ghossh |
 | `demo/real.sh user@address` | the same over a real network |
 | `demo/hints.sh` | what hints add to guessing, and that they work without the server's help |

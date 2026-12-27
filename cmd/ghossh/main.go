@@ -2,7 +2,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,13 +11,11 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/term"
 
 	"github.com/bry-guy/ghossh/internal/client"
 	"github.com/bry-guy/ghossh/internal/clip"
-	"github.com/bry-guy/ghossh/internal/lag"
 	"github.com/bry-guy/ghossh/internal/server"
 	"github.com/bry-guy/ghossh/internal/sshlink"
 	"github.com/bry-guy/ghossh/internal/wire"
@@ -37,7 +34,6 @@ const usage = `ghossh is ssh with typing that feels local, and sessions that sur
   ghossh [ssh options] [user@]host [command]   as ssh
   ghossh --resume host [id]                    go back to a session
   ghossh --list host                           list sessions
-  ghossh --local [command]                     try it on this machine, with --lag 200ms
 
 Closing the window ends the session, as with ssh; losing the network doesn't.
 With "OnWindowClose keep" in ~/.ghossh, only the program itself ends it. With
@@ -68,28 +64,18 @@ func run() (int, error) {
 	}
 
 	var (
-		link      lag.Link
 		own       = flag.NewFlagSet("ghossh", flag.ContinueOnError)
 		resume    = own.Bool("resume", false, "")
 		list      = own.Bool("list", false, "")
-		local     = own.Bool("local", false, "")
 		version   = own.Bool("version", false, "")
 		noPredict = own.Bool("no-predict", false, "show only what the program has drawn")
 	)
-	own.DurationVar(&link.RTT, "lag", 0, "")
-	own.DurationVar(&link.Jitter, "jitter", 0, "")
-	own.Float64Var(&link.Loss, "loss", 0, "")
 	own.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	// Ours are the leading options with two dashes; ssh has none.
 	mine := 0
 	for mine < len(args) && len(args[mine]) > 2 && strings.HasPrefix(args[mine], "--") {
-		switch args[mine] {
-		case "--lag", "--jitter", "--loss":
-			mine++
-		}
 		mine++
 	}
-	mine = min(mine, len(args))
 	if err := own.Parse(args[:mine]); errors.Is(err, flag.ErrHelp) {
 		return 0, nil
 	} else if err != nil {
@@ -102,15 +88,6 @@ func run() (int, error) {
 	case *version:
 		fmt.Println("ghossh", sshlink.Build())
 		return 0, nil
-	case *local:
-		if len(args) > 0 && args[0] == "--" {
-			args = args[1:]
-		}
-		if cfg.Cmd = args; len(args) == 0 {
-			cfg.Cmd = []string{shell()}
-		}
-		cfg.Dial = dialLocal(link)
-		return attach(cfg)
 	case len(args) == 0:
 		own.Usage()
 		return 2, nil
@@ -251,33 +228,3 @@ func attach(cfg client.Config) (int, error) {
 // reset undoes the modes a program may have left on: mouse, paste, focus,
 // keyboard protocols, alternate screen, hidden cursor, colors.
 const reset = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[>4;0m\x1b[<9u\x1b[?2026l\x1b[?1049l\x1b[?25h\x1b[m\r\n"
-
-func shell() string {
-	if s := os.Getenv("SHELL"); s != "" {
-		return s
-	}
-	return "/bin/sh"
-}
-
-// dialLocal serves a session in this process over a simulated link.
-func dialLocal(link lag.Link) func() (io.ReadWriteCloser, error) {
-	return func() (io.ReadWriteCloser, error) {
-		near, far := link.Pipe()
-		go func() {
-			t, b, err := wire.Read(far)
-			var h wire.HelloMsg
-			if err != nil || t != wire.Hello || json.Unmarshal(b, &h) != nil {
-				far.Close()
-				return
-			}
-			s, err := server.Start(fmt.Sprint(time.Now().UnixNano()), h.Cmd, h.Env, h.Cols, h.Rows)
-			if err != nil {
-				_ = wire.WriteJSON(far, wire.Welcome, wire.WelcomeMsg{Err: err.Error()})
-				far.Close()
-				return
-			}
-			_ = s.Serve(far, h)
-		}()
-		return near, nil
-	}
-}

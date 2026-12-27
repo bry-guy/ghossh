@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """A program with a live hint starts another that reads a password, and forgets
-to say so (no "-"). What is typed must not show. Usage: demo/password_test.py"""
+to say so (no "-"). What is typed must not show. Needs delay on the PATH.
+Usage: demo/password_test.py"""
 import os
 import pty
 import select
+import shlex
 import sys
 import time
 
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from slow import ghossh
+
 CHILD = r'''
 import getpass, os, subprocess, sys, termios, time, tty
 if len(sys.argv) > 2:
@@ -26,7 +29,7 @@ bad = False
 for hint in ("n=0:b=2:w=40", "b=2:w=40", "b=2:w=40:c=r"):
     pid, fd = pty.fork()
     if pid == 0:
-        os.execv(root + "/bin/ghossh", ["ghossh", "--local", "--lag", "300ms", "--", sys.executable, app, hint])
+        ghossh(300, shlex.join([sys.executable, app, hint]))
     out = b""
 
     def read(secs):

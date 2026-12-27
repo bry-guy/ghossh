@@ -30,6 +30,12 @@ jobs:
       - run: bin/lagbench -edit -rtt 150ms -app bash -- bash --norc
       - run: bin/lehfuzz -seeds 3 -n 80 -- node sdk/js/example.js
       - run: bin/lehfuzz -alone -seeds 3 -n 80 -- node sdk/js/example.js
+      - name: delay, for the next two
+        run: |
+          git clone -q https://github.com/rom1v/delay .cache/delay
+          git -C .cache/delay checkout -q 0a430a0
+          make -C .cache/delay
+          echo "$PWD/.cache/delay" >> "$GITHUB_PATH"
       - run: demo/password_test.py
       - run: demo/bulk_test.py 200000
       - name: Over a real sshd

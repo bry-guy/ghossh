@@ -25,8 +25,12 @@ ghossh is the proposal at work, and an ssh you can use today. It runs over your 
     ghossh host                            same options and config as ssh
     ghossh host claude
     ghossh --resume host                   back to a session that is still running
-    ghossh --local --lag 200ms bash        feel it without a host
-    ghossh --local --lag 200ms --no-predict bash        and without ghossh
+
+To feel the difference on a fast network, slow it down by 100 ms each way with
+[delay](https://github.com/rom1v/delay) (`apt install delay`, or `make` it):
+
+    ssh    -o ProxyCommand='delay 100 | nc %h %p | delay 100' host
+    ghossh -o ProxyCommand='delay 100 | nc %h %p | delay 100' host
 
 ## Does it work?
 

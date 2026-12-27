@@ -5,3 +5,4 @@ node_modules/
 /demo/out/
 .pi-lens/
 dist/
+__pycache__/

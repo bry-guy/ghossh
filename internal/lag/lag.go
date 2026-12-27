@@ -1,5 +1,6 @@
 // Package lag is an in-process link that behaves like TCP over a bad network:
-// ordered, delayed, with stalls where a packet was lost.
+// ordered, delayed, with stalls where a packet was lost. Only the benchmarks use
+// it; by hand there is ssh's ProxyCommand and github.com/rom1v/delay.
 package lag
 
 import (

@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Prints a lot over a slow link: every line must arrive once and in order,
-and Ctrl-C must still work. Usage: demo/bulk_test.py [lines]"""
+and Ctrl-C must still work. Needs delay on the PATH.
+Usage: demo/bulk_test.py [lines]"""
 import os
 import pty
 import select
+import shlex
 import sys
 import time
 
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from slow import ghossh
+
 lines = int(sys.argv[1]) if len(sys.argv) > 1 else 400000
 
 
 def run(script, until, slow=0.0, act=None):
     pid, fd = pty.fork()
     if pid == 0:
-        os.execv(root + "/bin/ghossh", ["ghossh", "--local", "--lag", "100ms", "sh", "-c", script])
+        ghossh(100, "sh -c " + shlex.quote(script))
     out, tail, start, paced = [], b"", time.time(), 0
     while time.time() - start < 60 and until not in tail:
         if act and time.time() - start > act[0]:
